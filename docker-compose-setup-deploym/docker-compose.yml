@@ -1,0 +1,72 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: statushub-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-statushub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-statushub}
+      POSTGRES_DB: ${POSTGRES_DB:-statushub}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-statushub} -d ${POSTGRES_DB:-statushub}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - statushub-net
+
+  api:
+    build:
+      context: ../api
+      dockerfile: Dockerfile
+    container_name: statushub-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${API_PORT:-4000}
+      DATABASE_URL: postgres://${POSTGRES_USER:-statushub}:${POSTGRES_PASSWORD:-statushub}@db:5432/${POSTGRES_DB:-statushub}
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      FROM_EMAIL: ${FROM_EMAIL:-noreply@statushub.local}
+    ports:
+      - "${API_PORT:-4000}:4000"
+    networks:
+      - statushub-net
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+    container_name: statushub-frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    networks:
+      - statushub-net
+
+volumes:
+  db_data:
+    driver: local
+
+networks:
+  statushub-net:
+    driver: bridge
